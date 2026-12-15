@@ -10,6 +10,7 @@ import android.os.Looper
 import com.follow.clash.common.GlobalState
 import com.follow.clash.common.intent
 import com.follow.clash.core.Core
+import com.follow.clash.service.HomeAutoSwitchEngine
 import com.follow.clash.service.ManagedService
 import com.follow.clash.service.NetworkObserver
 import com.follow.clash.service.ProxyService
@@ -59,11 +60,20 @@ object ServiceController {
         setupParams: String,
     ): Result<String> = runCatching {
         NetworkObserver.start()
-        suspendCancellableCoroutine { continuation ->
+        val msg = suspendCancellableCoroutine { continuation ->
             Core.quickSetup(initParams, setupParams) { result ->
                 continuation.resume(result.orEmpty())
             }
         }
+        if (msg.isEmpty()) {
+            HomeAutoSwitchEngine.trigger(
+                source = "quick_setup",
+                force = true,
+                retryOnMiss = true,
+                delayMs = 150L,
+            )
+        }
+        msg
     }
 
     fun setEventListener(callback: ((ByteArray) -> Unit)?): Result<Unit> = runCatching {
@@ -107,6 +117,12 @@ object ServiceController {
         }
 
         Core.startListener()
+        HomeAutoSwitchEngine.trigger(
+            source = "service_start",
+            force = true,
+            retryOnMiss = true,
+            delayMs = 200L,
+        )
         runtime = ServiceRuntime(
             vpn = options.enable,
             startedAtMillis = runtime?.startedAtMillis ?: System.currentTimeMillis(),

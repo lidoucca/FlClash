@@ -98,6 +98,7 @@ class HomeAutoSwitchStatus {
   final String reason;
   final String? activeProxy;
   final DateTime? updatedAt;
+  final bool nativeManaged;
 
   const HomeAutoSwitchStatus({
     this.probing = false,
@@ -108,6 +109,7 @@ class HomeAutoSwitchStatus {
     this.reason = '尚未探测',
     this.activeProxy,
     this.updatedAt,
+    this.nativeManaged = false,
   });
 
   HomeAutoSwitchStatus copyWith({
@@ -119,6 +121,7 @@ class HomeAutoSwitchStatus {
     String? reason,
     String? activeProxy,
     DateTime? updatedAt,
+    bool? nativeManaged,
   }) {
     return HomeAutoSwitchStatus(
       probing: probing ?? this.probing,
@@ -129,6 +132,7 @@ class HomeAutoSwitchStatus {
       reason: reason ?? this.reason,
       activeProxy: activeProxy ?? this.activeProxy,
       updatedAt: updatedAt ?? this.updatedAt,
+      nativeManaged: nativeManaged ?? this.nativeManaged,
     );
   }
 }
@@ -138,9 +142,20 @@ class HomeAutoSwitchController extends ChangeNotifier {
   HomeAutoSwitchStatus _status = const HomeAutoSwitchStatus();
   bool _initialized = false;
   int _seq = 0;
+  WidgetRef? _attachedRef;
 
   HomeAutoSwitchConfig get config => _config;
   HomeAutoSwitchStatus get status => _status;
+
+  void attachRef(WidgetRef ref) {
+    _attachedRef = ref;
+  }
+
+  void detachRef(WidgetRef ref) {
+    if (identical(_attachedRef, ref)) {
+      _attachedRef = null;
+    }
+  }
 
   Future<void> init() async {
     if (_initialized) return;
@@ -161,6 +176,22 @@ class HomeAutoSwitchController extends ChangeNotifier {
         logLevel: LogLevel.warning,
       );
     }
+
+    if (system.isAndroid && app != null) {
+      app!.onHomeAutoStatusChanged = _applyNativeStatus;
+      try {
+        await app!.syncHomeAutoConfig(_config.toJson(), triggerNow: false);
+        final nativeStatus = await app!.getHomeAutoStatus();
+        if (nativeStatus.isNotEmpty) {
+          _applyNativeStatus(nativeStatus);
+        }
+      } catch (error) {
+        commonPrint.log(
+          'HomeAutoSwitch native sync failed: $error',
+          logLevel: LogLevel.warning,
+        );
+      }
+    }
   }
 
   Future<void> updateConfig(
@@ -179,6 +210,20 @@ class HomeAutoSwitchController extends ChangeNotifier {
         logLevel: LogLevel.warning,
       );
     }
+    if (system.isAndroid && app != null) {
+      try {
+        await app!.syncHomeAutoConfig(next.toJson(), triggerNow: triggerNow);
+      } catch (error) {
+        commonPrint.log(
+          'HomeAutoSwitch native config sync failed: $error',
+          logLevel: LogLevel.warning,
+        );
+      }
+      if (ref != null && triggerNow) {
+        unawaited(trigger(ref, force: true, triggerSource: 'config_update'));
+      }
+      return;
+    }
     if (ref != null && triggerNow) {
       unawaited(trigger(ref, force: true, triggerSource: 'config_update'));
     }
@@ -192,11 +237,64 @@ class HomeAutoSwitchController extends ChangeNotifier {
     );
   }
 
+  void _applyNativeStatus(Map<String, Object?> data) {
+    if (data.isEmpty) return;
+    final probing = data['probing'] == true;
+    final isHome = data['isHome'] is bool ? data['isHome'] as bool : null;
+    final hasWifi = data['hasWifi'] is bool ? data['hasWifi'] as bool : null;
+    final statusCode = (data['statusCode'] as num?)?.toInt() ?? 0;
+    final elapsedMs = (data['elapsedMs'] as num?)?.toInt() ?? 0;
+    final reason = (data['reason'] as String?) ?? '';
+    final activeProxy = data['activeProxy'] as String?;
+    final groupName = (data['groupName'] as String?) ?? _config.groupName;
+    final updatedAtMs = (data['updatedAtMs'] as num?)?.toInt() ?? 0;
+    final nativeManaged = data['nativeManaged'] == true;
+
+    _status = HomeAutoSwitchStatus(
+      probing: probing,
+      isHome: isHome,
+      hasWifi: hasWifi,
+      statusCode: statusCode,
+      elapsedMs: elapsedMs,
+      reason: reason.isNotEmpty ? reason : _status.reason,
+      activeProxy: activeProxy,
+      updatedAt:
+          updatedAtMs > 0
+              ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs)
+              : DateTime.now(),
+      nativeManaged: nativeManaged,
+    );
+    notifyListeners();
+
+    final ref = _attachedRef;
+    if (!probing &&
+        ref != null &&
+        activeProxy != null &&
+        activeProxy.isNotEmpty) {
+      try {
+        final currentProfile = ref.read(currentProfileProvider);
+        if (currentProfile != null &&
+            currentProfile.selectedMap[groupName] != activeProxy) {
+          ref
+              .read(profilesActionProvider.notifier)
+              .updateCurrentSelectedMap(groupName, activeProxy);
+          ref.read(proxiesActionProvider.notifier).updateGroupsDebounce();
+        }
+      } catch (error) {
+        commonPrint.log(
+          'HomeAutoSwitch UI sync skipped: $error',
+          logLevel: LogLevel.warning,
+        );
+      }
+    }
+  }
+
   Future<void> trigger(
     WidgetRef ref, {
     bool force = false,
     String triggerSource = 'network',
   }) async {
+    _attachedRef = ref;
     await init();
     final cfg = _config;
     if (!cfg.enabled) return;
@@ -207,6 +305,37 @@ class HomeAutoSwitchController extends ChangeNotifier {
       ref
           .read(networkSettingProvider.notifier)
           .update((state) => state.copyWith(bypassPrivateRoute: false));
+    }
+
+    // On Android, delegate directly to the native service-layer engine so
+    // background / screen-off / recents-swiped / tile-started runs share one
+    // authoritative switcher with zero duplicate probes.
+    if (system.isAndroid && app != null) {
+      final seq = ++_seq;
+      _status = _status.copyWith(probing: true, nativeManaged: true);
+      notifyListeners();
+      try {
+        await app!.syncHomeAutoConfig(cfg.toJson(), triggerNow: false);
+        final res = await app!.triggerHomeAutoSwitch(
+          source: triggerSource,
+          force: force,
+        );
+        if (seq != _seq) return;
+        _applyNativeStatus(res);
+      } catch (error) {
+        if (seq != _seq) return;
+        commonPrint.log(
+          'HomeAutoSwitch native trigger failed: $error',
+          logLevel: LogLevel.warning,
+        );
+        _status = _status.copyWith(
+          probing: false,
+          reason: 'native_error: $error',
+          updatedAt: DateTime.now(),
+        );
+        notifyListeners();
+      }
+      return;
     }
 
     final groups = ref.read(groupsProvider);
@@ -225,7 +354,7 @@ class HomeAutoSwitchController extends ChangeNotifier {
     _status = _status.copyWith(probing: true);
     notifyListeners();
 
-    final probe = await _probe(cfg.probeUrl, cfg.timeoutMs);
+    final probe = await _probeDesktop(cfg.probeUrl, cfg.timeoutMs);
     if (seq != _seq) return;
 
     final isHome = probe['isHome'] == true;
@@ -251,7 +380,8 @@ class HomeAutoSwitchController extends ChangeNotifier {
     }
 
     final selectedMap =
-        ref.read(currentProfileProvider)?.selectedMap ?? const <String, String>{};
+        ref.read(currentProfileProvider)?.selectedMap ??
+        const <String, String>{};
     final current = group.getCurrentSelectedName(
       selectedMap[cfg.groupName] ?? '',
     );
@@ -285,24 +415,12 @@ class HomeAutoSwitchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Map<String, Object?>> _probe(String url, int timeoutMs) async {
-    if (system.isAndroid && app != null) {
-      try {
-        return await app!.probeHomeWifi(url: url, timeoutMs: timeoutMs);
-      } catch (error) {
-        return {
-          'isHome': false,
-          'hasWifi': false,
-          'statusCode': 0,
-          'elapsedMs': 0,
-          'reason': 'channel_error: $error',
-        };
-      }
-    }
+  Future<Map<String, Object?>> _probeDesktop(String url, int timeoutMs) async {
     final stopwatch = Stopwatch()..start();
-    final client = HttpClient()
-      ..connectionTimeout = Duration(milliseconds: timeoutMs)
-      ..findProxy = (_) => 'DIRECT';
+    final client =
+        HttpClient()
+          ..connectionTimeout = Duration(milliseconds: timeoutMs)
+          ..findProxy = (_) => 'DIRECT';
     try {
       final req = await client
           .getUrl(Uri.parse(url))

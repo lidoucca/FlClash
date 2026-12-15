@@ -70,6 +70,7 @@ class ApplicationState extends ConsumerState<Application> {
   void initState() {
     super.initState();
     SystemNavigator.setFrameworkHandlesBack(true);
+    homeAutoSwitchController.attachRef(ref);
     ref.listenManual(isStartProvider, (previous, next) {
       if (next && previous != next) {
         unawaited(
@@ -154,9 +155,11 @@ class ApplicationState extends ConsumerState<Application> {
       'connectivityChanged wifi: ${state.wifi} vpn: ${state.vpn}',
     );
     unawaited(ref.read(systemActionProvider.notifier).updateLocalIp());
-    unawaited(
-      homeAutoSwitchController.trigger(ref, triggerSource: 'connectivity'),
-    );
+    if (!system.isAndroid) {
+      unawaited(
+        homeAutoSwitchController.trigger(ref, triggerSource: 'connectivity'),
+      );
+    }
     final hasVpn = state.vpn;
     if (_preHasVpn == hasVpn) {
       ref.read(routeTrackerProvider.notifier).bumpHostEpoch();
@@ -236,6 +239,7 @@ class ApplicationState extends ConsumerState<Application> {
 
   @override
   void dispose() {
+    homeAutoSwitchController.detachRef(ref);
     linkManager.destroy();
     _autoUpdateProfilesTaskTimer?.cancel();
     super.dispose();

@@ -80,7 +80,7 @@ class _HomeAutoSwitchViewState extends ConsumerState<HomeAutoSwitchView> {
                   ),
                 ],
                 footer:
-                    '切网瞬间由系统物理 Wi-Fi 网卡直连探测路由器：纯 5G 零发包直接切隧道，家里 Wi-Fi 返回 200 秒切直连并自动清旧连接。',
+                    '已由安卓底层原生服务常驻守护（划掉后台卡片、锁屏或下拉磁贴开关均自动生效）：纯 5G 零发包直接走隧道，家里 Wi-Fi 返回 200 秒切直连并自动清旧连接与重置隧道。',
               ),
               generateSection(
                 title: '自动切换开关',

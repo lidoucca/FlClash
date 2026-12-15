@@ -46,6 +46,7 @@ import com.follow.clash.common.registerReceiverCompat
 import com.follow.clash.common.shortcutId
 import com.follow.clash.getPackageIconPath
 import com.follow.clash.packages.PackageResolver
+import com.follow.clash.service.HomeAutoSwitchEngine
 import com.follow.clash.showToast
 import com.google.gson.Gson
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -208,14 +209,27 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                         "reason" to "empty_url",
                     )
                 } else {
-                    networkWatcher?.probeHomeWifi(url, timeoutMs) ?: mapOf(
-                        "isHome" to false,
-                        "hasWifi" to false,
-                        "statusCode" to 0,
-                        "elapsedMs" to 0,
-                        "reason" to "watcher_unavailable",
-                    )
+                    HomeAutoSwitchEngine.probeHomeWifi(url, timeoutMs)
                 }
+            }
+
+            "syncHomeAutoConfig" -> {
+                val cfg = call.argument<Map<*, *>>("config")
+                val triggerNow = call.argument<Boolean>("triggerNow") ?: false
+                if (cfg != null) {
+                    HomeAutoSwitchEngine.updateConfig(cfg, triggerNow = triggerNow)
+                }
+                result.success(true)
+            }
+
+            "triggerHomeAutoSwitch" -> reply(result) {
+                val source = call.argument<String>("source")?.takeIf { it.isNotBlank() } ?: "flutter"
+                val force = call.argument<Boolean>("force") ?: true
+                HomeAutoSwitchEngine.triggerAndReturn(source = source, force = force)
+            }
+
+            "getHomeAutoStatus" -> {
+                result.success(HomeAutoSwitchEngine.getStatusMap())
             }
 
             "getDeviceInfo" -> {
@@ -780,6 +794,12 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                     channel.invokeMethod("networkChanged", state)
                 }
             }
+        HomeAutoSwitchEngine.start()
+        HomeAutoSwitchEngine.setStatusListener { status ->
+            onMainThread {
+                runCatching { channel.invokeMethod("homeAutoStatusChanged", status) }
+            }
+        }
         flutterPluginBinding.applicationContext.registerReceiverCompat(
             installStatusReceiver,
             IntentFilter(INSTALL_STATUS_ACTION),
@@ -798,6 +818,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        HomeAutoSwitchEngine.setStatusListener(null)
         networkWatcher?.stop()
         networkWatcher = null
         packageChangeContext?.unregisterReceiver(packageChangeReceiver)

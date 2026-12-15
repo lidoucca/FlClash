@@ -30,6 +30,7 @@ class App extends AppIconSource {
   late MethodChannel methodChannel;
   Function()? onExit;
   Function()? onPackagesChanged;
+  Function(Map<String, Object?> status)? onHomeAutoStatusChanged;
   final floatingKeyboard = ValueNotifier(false);
   late final _networkChanges = StreamController<NetworkState>.broadcast(
     onListen: () => methodChannel.invokeMethod<bool>('watchNetwork', true),
@@ -58,6 +59,13 @@ class App extends AppIconSource {
               vpn: state['vpn'] as bool,
             ),
           );
+        case 'homeAutoStatusChanged':
+          final raw = call.arguments;
+          if (raw is Map) {
+            onHomeAutoStatusChanged?.call(
+              raw.map((key, value) => MapEntry(key.toString(), value)),
+            );
+          }
         default:
           throw MissingPluginException();
       }
@@ -86,6 +94,34 @@ class App extends AppIconSource {
     final res = await methodChannel.invokeMapMethod<String, Object?>(
       'probeHomeWifi',
       {'url': url, 'timeoutMs': timeoutMs},
+    );
+    return res ?? const <String, Object?>{};
+  }
+
+  Future<void> syncHomeAutoConfig(
+    Map<String, Object?> config, {
+    bool triggerNow = false,
+  }) async {
+    await methodChannel.invokeMethod<bool>('syncHomeAutoConfig', {
+      'config': config,
+      'triggerNow': triggerNow,
+    });
+  }
+
+  Future<Map<String, Object?>> triggerHomeAutoSwitch({
+    String source = 'flutter',
+    bool force = true,
+  }) async {
+    final res = await methodChannel.invokeMapMethod<String, Object?>(
+      'triggerHomeAutoSwitch',
+      {'source': source, 'force': force},
+    );
+    return res ?? const <String, Object?>{};
+  }
+
+  Future<Map<String, Object?>> getHomeAutoStatus() async {
+    final res = await methodChannel.invokeMapMethod<String, Object?>(
+      'getHomeAutoStatus',
     );
     return res ?? const <String, Object?>{};
   }

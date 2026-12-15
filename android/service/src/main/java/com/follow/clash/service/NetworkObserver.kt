@@ -91,6 +91,7 @@ object NetworkObserver {
 
     @Synchronized
     fun start() {
+        HomeAutoSwitchEngine.start()
         if (started) return
         runCatching { requireNotNull(connectivity).registerNetworkCallback(request, callback) }
             .onSuccess { started = true }
@@ -134,6 +135,7 @@ object NetworkObserver {
         // them makes apps reconnect now instead of after a TCP timeout.
         if (currentNetwork != null && currentNetwork != network) {
             Core.resetNetwork()
+            HomeAutoSwitchEngine.onPrimaryNetworkChanged()
         }
         currentNetwork = network
     }

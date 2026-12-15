@@ -169,6 +169,12 @@ class VpnService : SystemVpnService(), ManagedService {
                         options = options.tunOptions,
                     ),
                 ) { "Core rejected the tun file descriptor" }
+                HomeAutoSwitchEngine.trigger(
+                    source = "vpn_tun_started",
+                    force = true,
+                    retryOnMiss = true,
+                    delayMs = 250L,
+                )
             } catch (error: Exception) {
                 stopTunLocked()
                 throw error
@@ -184,6 +190,10 @@ class VpnService : SystemVpnService(), ManagedService {
             fallbackAddress = NET_ANY,
             routeAll = options.routeAddress.isEmpty(),
         )
+        if (options.routeAddress.isNotEmpty() && HomeAutoSwitchEngine.isAutoDisableBypassPrivateEnabled()) {
+            runCatching { addRoute("192.168.50.0", 24) }
+            runCatching { addRoute("10.66.66.0", 24) }
+        }
 
         if (options.ipv6) {
             try {

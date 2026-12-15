@@ -1,14 +1,14 @@
 package com.follow.clash.plugins
 
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import com.follow.clash.common.GlobalState
-import java.net.HttpURLConnection
-import java.net.URL
+import com.follow.clash.service.HomeAutoSwitchEngine
 
 // `activeNetwork` can name the previous default for seconds after the callbacks moved on.
 class DefaultNetworkWatcher(
@@ -44,6 +44,11 @@ class DefaultNetworkWatcher(
     // always bypass TUN/VPN without needing any location permission.
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            physicalWifiNetwork = network
+            schedule()
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
             physicalWifiNetwork = network
             schedule()
         }
@@ -103,47 +108,7 @@ class DefaultNetworkWatcher(
     }
 
     fun probeHomeWifi(url: String, timeoutMs: Int): Map<String, Any?> {
-        val wifiNet = physicalWifiNetwork ?: findPhysicalWifiNetwork()
-            ?: return mapOf(
-                "isHome" to false,
-                "hasWifi" to false,
-                "statusCode" to 0,
-                "elapsedMs" to 0,
-                "reason" to "no_wifi",
-            )
-        val safeTimeout = timeoutMs.coerceIn(300, 10_000)
-        val startMs = System.currentTimeMillis()
-        return try {
-            val connection = wifiNet.openConnection(URL(url)) as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = safeTimeout
-            connection.readTimeout = safeTimeout
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            try {
-                val code = connection.responseCode
-                val elapsed = (System.currentTimeMillis() - startMs).toInt()
-                val isHome = code in 200..299
-                mapOf(
-                    "isHome" to isHome,
-                    "hasWifi" to true,
-                    "statusCode" to code,
-                    "elapsedMs" to elapsed,
-                    "reason" to if (isHome) "http_$code" else "unexpected_http_$code",
-                )
-            } finally {
-                connection.disconnect()
-            }
-        } catch (error: Exception) {
-            val elapsed = (System.currentTimeMillis() - startMs).toInt()
-            mapOf(
-                "isHome" to false,
-                "hasWifi" to true,
-                "statusCode" to 0,
-                "elapsedMs" to elapsed,
-                "reason" to "${error.javaClass.simpleName}: ${error.message ?: ""}".trim(),
-            )
-        }
+        return HomeAutoSwitchEngine.probeHomeWifi(url, timeoutMs)
     }
 
     private fun schedule() {
