@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:fl_clash/bootstrap.dart';
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/home_auto_switch.dart';
 import 'package:fl_clash/common/window.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
@@ -69,12 +70,36 @@ class ApplicationState extends ConsumerState<Application> {
   void initState() {
     super.initState();
     SystemNavigator.setFrameworkHandlesBack(true);
+    ref.listenManual(isStartProvider, (previous, next) {
+      if (next && previous != next) {
+        unawaited(
+          homeAutoSwitchController.trigger(ref, triggerSource: 'vpn_start'),
+        );
+      }
+    });
+    ref.listenManual(
+      groupsProvider.select((groups) => groups.length),
+      (previous, next) {
+        if (next > 0 && previous != next) {
+          unawaited(
+            homeAutoSwitchController.trigger(
+              ref,
+              triggerSource: 'groups_ready',
+            ),
+          );
+        }
+      },
+    );
     WidgetsBinding.instance.addPostFrameCallback((timeStamp) async {
       if (globalState.navigatorKey.currentContext != null) {
         await bootstrap.attach();
       } else {
         exit(0);
       }
+      await homeAutoSwitchController.init();
+      unawaited(
+        homeAutoSwitchController.trigger(ref, triggerSource: 'startup'),
+      );
       _autoUpdateProfilesTask();
       _initLink();
       if (!safeModeBuild) {
@@ -129,6 +154,9 @@ class ApplicationState extends ConsumerState<Application> {
       'connectivityChanged wifi: ${state.wifi} vpn: ${state.vpn}',
     );
     unawaited(ref.read(systemActionProvider.notifier).updateLocalIp());
+    unawaited(
+      homeAutoSwitchController.trigger(ref, triggerSource: 'connectivity'),
+    );
     final hasVpn = state.vpn;
     if (_preHasVpn == hasVpn) {
       ref.read(routeTrackerProvider.notifier).bumpHostEpoch();

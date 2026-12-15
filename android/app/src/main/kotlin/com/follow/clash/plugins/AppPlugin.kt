@@ -196,6 +196,28 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 result.success(true)
             }
 
+            "probeHomeWifi" -> reply(result) {
+                val url = call.argument<String>("url").orEmpty().trim()
+                val timeoutMs = call.argument<Int>("timeoutMs") ?: 1500
+                if (url.isEmpty()) {
+                    mapOf(
+                        "isHome" to false,
+                        "hasWifi" to false,
+                        "statusCode" to 0,
+                        "elapsedMs" to 0,
+                        "reason" to "empty_url",
+                    )
+                } else {
+                    networkWatcher?.probeHomeWifi(url, timeoutMs) ?: mapOf(
+                        "isHome" to false,
+                        "hasWifi" to false,
+                        "statusCode" to 0,
+                        "elapsedMs" to 0,
+                        "reason" to "watcher_unavailable",
+                    )
+                }
+            }
+
             "getDeviceInfo" -> {
                 result.success(
                     mapOf(

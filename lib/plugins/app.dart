@@ -79,6 +79,17 @@ class App extends AppIconSource {
     );
   }
 
+  Future<Map<String, Object?>> probeHomeWifi({
+    required String url,
+    int timeoutMs = 1500,
+  }) async {
+    final res = await methodChannel.invokeMapMethod<String, Object?>(
+      'probeHomeWifi',
+      {'url': url, 'timeoutMs': timeoutMs},
+    );
+    return res ?? const <String, Object?>{};
+  }
+
   Future<bool?> moveTaskToBack() async {
     return methodChannel.invokeMethod<bool>('moveTaskToBack');
   }

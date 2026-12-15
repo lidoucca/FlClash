@@ -1,4 +1,5 @@
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/home_auto_switch.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
@@ -8,6 +9,7 @@ import 'package:fl_clash/views/about.dart';
 import 'package:fl_clash/views/access.dart';
 import 'package:fl_clash/views/backup_and_restore.dart';
 import 'package:fl_clash/views/config/general.dart';
+import 'package:fl_clash/views/home_auto_switch.dart';
 import 'package:fl_clash/views/hotkey.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -69,6 +71,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         if (system.isDesktop) const _HotkeyItem(),
         if (system.isAndroid) const _AccessItem(),
         const _BackupItem(),
+        const _HomeAutoSwitchItem(),
         const _AdvancedConfigItem(),
         const _GeneralItem(),
       ],
@@ -207,6 +210,32 @@ class _GeneralItem extends StatelessWidget {
       leading: const GlyphIcon(AppGlyphs.settings),
       title: Text(context.appLocalizations.general),
       widget: const GeneralView(),
+    );
+  }
+}
+
+class _HomeAutoSwitchItem extends StatelessWidget {
+  const _HomeAutoSwitchItem();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: homeAutoSwitchController,
+      builder: (context, _) {
+        final cfg = homeAutoSwitchController.config;
+        final st = homeAutoSwitchController.status;
+        final subtitleText = !cfg.enabled
+            ? '已关闭'
+            : st.activeProxy != null
+                ? '${st.isHome == true ? '在家' : '外出'} · ${st.activeProxy}'
+                : '已开启（免定位物理网卡探测）';
+        return ListItem.open(
+          leading: const GlyphIcon(AppGlyphs.exchanges),
+          title: const Text('家庭网络自动切换'),
+          subtitle: Text(subtitleText),
+          widget: const HomeAutoSwitchView(),
+        );
+      },
     );
   }
 }
